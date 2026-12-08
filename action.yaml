@@ -40,7 +40,6 @@ runs:
     - name: Fetch the base ref
       id: fetch-base-ref
       env:
-        REF_TO_FETCH: ${{ steps.ref-to-fetch.outputs.REF_TO_FETCH }}
         LDC_BASE_REF: |-
           ${{
             github.event.pull_request.merged
@@ -49,7 +48,7 @@ runs:
           }}
       run: |-
         if [[ -z "$LDC_BASE_REF" ]]; then
-          read -ra commits < <(git rev-list --parents -n 1 "$REF_TO_FETCH")
+          read -ra commits < <(git rev-list --parents -n 1 HEAD)
           if [[ "${#commits[@]}" -ne 3 ]]; then
             echo 'Unexpected number of parents in the merge commit'
             exit 1
