@@ -57,6 +57,7 @@ runs:
           echo "commit=${commits[1]}" >> "$GITHUB_OUTPUT"
         else
           git fetch origin "$LDC_BASE_REF"
+          echo "commit=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
         fi
       shell: bash
       if: steps.ref-to-fetch.outputs.REF_TO_FETCH
