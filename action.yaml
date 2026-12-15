@@ -15,27 +15,38 @@ runs:
         allow-unsafe-pr-checkout: true
         persist-credentials: true
 
-    - name: Determine the ref to fetch
-      id: ref-to-fetch
+    - name: Checkout the merge ref
+      id: checkout-merge-ref
       env:
         REF_TO_FETCH: |-
           ${{
             github.event.pull_request.state == 'open'
               && format('+refs/pull/{0}/merge', github.event.pull_request.number)
-              || github.event.pull_request.merge_commit_sha
+              || (github.event.pull_request.merge_commit_sha || '')
           }}
-      run:
-        echo "REF_TO_FETCH=$REF_TO_FETCH" >> "$GITHUB_OUTPUT"
-      shell: bash
-
-    - name: Checkout the merge branch
-      env:
-        REF_TO_FETCH: ${{ steps.ref-to-fetch.outputs.REF_TO_FETCH }}
+        MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha || '' }}
       run: |-
-        git fetch origin "$REF_TO_FETCH"
+        {
+          stderr=$(git fetch origin "$REF_TO_FETCH" 2>&1 >&3 3>&-)
+        } 3>&1 || {
+          exit_code=$?
+          if [[
+            "$MERGE_COMMIT" == ''
+            || "$MERGE_COMMIT" == "$REF_TO_FETCH"
+            || "$stderr" != "fatal: couldn't find remote ref"*
+          ]]; then
+            echo "$stderr" >&2
+            exit "$exit_code"
+          else
+            echo 'Failed to fetch merge ref, PR might have gotten merged, fetching merge commit sha...'
+            export REF_TO_FETCH="$MERGE_COMMIT"
+            git fetch origin "$REF_TO_FETCH"
+          fi
+        }
         git checkout -f FETCH_HEAD
+        echo "fetched_ref=$REF_TO_FETCH" >> "$GITHUB_OUTPUT"
       shell: bash
-      if: steps.ref-to-fetch.outputs.REF_TO_FETCH
+      if: env.REF_TO_FETCH
 
     - name: Fetch the base ref
       id: fetch-base-ref
@@ -59,7 +70,7 @@ runs:
           echo "commit=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
         fi
       shell: bash
-      if: steps.ref-to-fetch.outputs.REF_TO_FETCH
+      if: steps.checkout-merge-ref.outputs.fetched_ref
 
     - name: Setup Python for the action.
       id: python-for-action
@@ -67,7 +78,7 @@ runs:
       with:
         python-version: "3.11"
         update-environment: false
-      if: steps.ref-to-fetch.outputs.REF_TO_FETCH
+      if: steps.checkout-merge-ref.outputs.fetched_ref
 
     - name: Run the action.
       env:
@@ -77,4 +88,4 @@ runs:
       run: >-
         pipx run --python "$PATH_TO_PYTHON" --spec "$GITHUB_ACTION_PATH" label-doconly-changes
       shell: bash
-      if: steps.ref-to-fetch.outputs.REF_TO_FETCH
+      if: steps.checkout-merge-ref.outputs.fetched_ref
